@@ -1,4 +1,4 @@
-"""Autonomous 24/7 Cloud Automation for 3 Instagram Pages + @OmittedHQ YouTube (Gemini 4 Neon + Nano Banana 2.1 + Composio)."""
+"""Autonomous 24/7 Cloud Automation for 3 Instagram Pages + @OmittedHQ YouTube (Gemini + Composio)."""
 
 import argparse
 import base64
@@ -9,11 +9,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-
-from google import genai
 
 from composio_client import ComposioMCPClient
 from render_story import render_story
@@ -21,30 +20,38 @@ from render_story import render_story
 BASE_DIR = Path(__file__).resolve().parent
 HISTORY_PATH = BASE_DIR / "history.json"
 PUBLISHED_DIR = BASE_DIR / "published"
+ASSETS_DIR = BASE_DIR / "assets"
 LAYOUT_CYCLE = ["quiz", "myth", "fact", "question"]
 IG_BRANDS = ("darycheh", "blackgarage", "mohammadpooya")
+
+TEXT_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-4-hydrogen",
+]
+IMAGE_MODELS = [
+    "gemini-nano-banana-2.1",
+    "gemini-3.1-flash-lite-image",
+]
 
 BRAND_BRIEFS = {
     "darycheh": (
         "پیج «دَریچه | روایت‌هایی از زاویه‌ی دیگر» (@darycheh_).\n"
         "موضوع: نوروساینس، روانشناسی شناختی، خطاهای ذهن، تست‌های ۵ ثانیه‌ای ذهن و آزمایش‌های علمی واقعی.\n"
         "لحن: فارسی محاوره‌ایِ شیک و عمیق، کوتاه، تکان‌دهنده، بدون کلیشه‌های هوش مصنوعی و بدون هیچ آمار ساختگی.\n"
-        "اکشن اجباری (CTA): مخاطب را وادار به ریپلای کردن عدد یا کلمه کوتاه کند.\n"
-        "سبک تصویرسازی: مینیمال دارک سینمایی (A24 / Apple editorial)، پس‌زمینه سرمه‌ای-مشکی (#040814) با نور فیروزه‌ای (#38BDF8)، سوژه در یک‌سوم بالایی-میانی، نیمه پایینی تاریک و خلوت، بدون هیچ متن یا عدد."
+        "اکشن اجباری (CTA): مخاطب را وادار به ریپلای کردن عدد یا کلمه کوتاه کند (مثلاً برای گرفتن جواب دقیق یا راه‌حل)."
     ),
     "blackgarage": (
         "پیج «بلک گاراژ | داستان و مهندسی خودرو» (@blackgarage.media).\n"
-        "موضوع: داستان واقعی پشت ماشین‌ها، مهندسی و باورهای غلط رانندگی، رکوردهای واقعی سرعت، رمز اسم برندها و نوستالژی خودرویی ایران و جهان.\n"
+        "موضوع: داستان واقعی پشت ماشین‌ها، مهندسی و باورهای غلط رانندگی، رکوردهای واقعی سرعت، رمز اسم برندها و نوستالژی خودرویی ایران و جهان (زانتیا، ۲۰۶، پارس، پورشه، BMW، فراری، بوگاتی، تویوتا، بنز).\n"
         "لحن: فارسی تیز، ماشین‌باز، مستند، سرگرم‌کننده و چالشی — بدون آمار ساختگی.\n"
-        "اکشن اجباری (CTA): مخاطب را به چالش بکشد و وادار به ریپلای عدد گزینه یا نظرش کند.\n"
-        "سبک تصویرسازی: عکاسی استودیویی دارک خودرویی (Top Gear / Porsche editorial)، پس‌زمینه کربن مشکی (#070709) با نور قرمز مسابقه‌ای (#EF4444) و کهربایی، سوژه در یک‌سوم بالایی-میانی، نیمه پایینی تاریک و خلوت، بدون متن، لوگو یا پلاک."
+        "اکشن اجباری (CTA): مخاطب را به چالش بکشد و وادار به ریپلای عدد گزینه یا نظرش کند (مثل «بدون گوگل عددش رو ریپلای کن»)."
     ),
     "mohammadpooya": (
         "پیج «Pooya | تریدر طلا و لایو ترید» (@mohammadpooya.fx).\n"
-        "موضوع: ترید طلا (XAUUSD) بدون ادعا، روانشناسی ترید، ریاضیات مدیریت سرمایه و دراودان، اشتباهات ذهنی تریدرها (FOMO، اورتریدینگ، انتقام از بازار، جابجا کردن استاپ)، سشن‌های بازار لندن/نیویورک و لایو ترید روزانه ساعت ۱۶.\n"
+        "موضوع: ترید طلا (XAUUSD) بدون ادعا، روانشناسی ترید، ریاضیات مدیریت سرمایه و دراودان، اشتباهات ذهنی تریدرها (FOMO، اورتریدینگ، انتقام از بازار، جابجا کردن استاپ)، سشن‌های لندن/نیویورک و لایو ترید روزانه ساعت ۱۶.\n"
         "لحن: فارسی حرفه‌ای، صریح، واقعی، بدون وعده سود تضمینی یا سیگنال‌فروشی.\n"
-        "اکشن اجباری (CTA): تریدرها را وادار به ریپلای عدد یا یک کلمه کند (مثلاً برای گرفتن چک‌لیست مدیریت ریسک یا شرکت در چالش ترید).\n"
-        "سبک تصویرسازی: لوکس دارک مالی (Bloomberg / Wall Street editorial)، پس‌زمینه مشکی آبسیدین (#070709) با نور طلایی متالیک (#F59E0B) و رگه ظریف شمش طلا یا نمودار شمعی انتزاعی در یک‌سوم بالایی-میانی، نیمه پایینی تاریک و خلوت، بدون هیچ متن یا عدد."
+        "اکشن اجباری (CTA): تریدرها را وادار به ریپلای عدد یا یک کلمه کند (مثلاً برای گرفتن چک‌لیست مدیریت ریسک یا لینک لایو ۱۶)."
     ),
 }
 
@@ -70,6 +77,75 @@ STORY_JSON_SCHEMA: Dict[str, Any] = {
 }
 
 
+def gemini_interaction(api_key: str, payload: Dict[str, Any], timeout: int = 45) -> Dict[str, Any]:
+    req = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1/interactions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+            "User-Agent": "ig-story-cloud/1.0",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def extract_text_from_interaction(data: Dict[str, Any]) -> str:
+    # Support both `steps` (v1) and legacy `outputs`
+    for key in ("steps", "outputs"):
+        items = data.get(key) or []
+        texts = []
+        for item in items:
+            if item.get("type") in ("model_output", "text") or key == "outputs":
+                if "text" in item and isinstance(item["text"], str):
+                    texts.append(item["text"])
+                for part in item.get("content") or []:
+                    if part.get("type") == "text" and isinstance(part.get("text"), str):
+                        texts.append(part["text"])
+        if texts:
+            return "".join(texts).strip()
+    raise RuntimeError(f"No text output in Gemini interaction response: {str(data)[:400]}")
+
+
+def extract_image_from_interaction(data: Dict[str, Any]) -> Optional[bytes]:
+    for key in ("steps", "outputs"):
+        for item in data.get(key) or []:
+            if item.get("type") == "image" and item.get("data"):
+                return base64.b64decode(item["data"])
+            for part in item.get("content") or []:
+                if part.get("type") == "image" and part.get("data"):
+                    return base64.b64decode(part["data"])
+    return None
+
+
+def call_gemini_text(api_key: str, prompt: str, json_schema: Optional[Dict[str, Any]] = None) -> str:
+    models = ([os.environ["GEMINI_TEXT_MODEL"]] if os.environ.get("GEMINI_TEXT_MODEL") else []) + TEXT_MODELS
+    last_err = ""
+    for model in models:
+        payload: Dict[str, Any] = {"model": model, "input": prompt}
+        if json_schema is not None:
+            payload["response_format"] = {
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": json_schema,
+            }
+        try:
+            data = gemini_interaction(api_key, payload, timeout=45)
+            txt = extract_text_from_interaction(data)
+            print(f"  [gemini] {model} -> OK ({len(txt)} chars)", flush=True)
+            return txt
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")[:200]
+            last_err = f"{model} HTTP {e.code}: {body}"
+            print(f"  [gemini] fallback from {last_err}", flush=True)
+        except Exception as e:
+            last_err = f"{model} {type(e).__name__}: {e}"
+            print(f"  [gemini] fallback from {last_err}", flush=True)
+    raise RuntimeError(f"All Gemini text models failed. Last error: {last_err}")
+
+
 def next_layout(posted: List[Dict[str, Any]]) -> str:
     if not posted:
         return LAYOUT_CYCLE[0]
@@ -79,7 +155,7 @@ def next_layout(posted: List[Dict[str, Any]]) -> str:
     return LAYOUT_CYCLE[len(posted) % len(LAYOUT_CYCLE)]
 
 
-def generate_story_spec(client: genai.Client, brand: str, layout: str, past_topics: List[str]) -> Dict[str, Any]:
+def generate_story_spec(api_key: str, brand: str, layout: str, past_topics: List[str]) -> Dict[str, Any]:
     tehran_now = dt.datetime.now(dt.timezone(dt.timedelta(hours=3, minutes=30)))
     hour = tehran_now.hour
     time_vibe = (
@@ -88,73 +164,63 @@ def generate_story_spec(client: genai.Client, brand: str, layout: str, past_topi
         else "عصر (چالش تعاملی و کل‌کل)" if hour < 21
         else "شب (فکر عمیق و گفت‌وگوی صمیمی)"
     )
-
     avoid_list = "\n".join(f"- {t}" for t in past_topics[-30:]) or "- (none yet)"
     prompt = (
         f"You are a World #1 Persian Instagram Story creative director.\n"
         f"{BRAND_BRIEFS[brand]}\n\n"
         f"Current Tehran time slot: {tehran_now.strftime('%H:%M')} ({time_vibe}).\n"
         f"REQUIRED LAYOUT: \"{layout}\"\n"
-        f"- If layout is 'quiz': provide 3 short sharp options in `options`, optional short `stat`, short/empty `body`.\n"
-        f"- If layout is 'myth': fill `myth`, `truth`, and short takeaway in `body`.\n"
-        f"- If layout is 'fact': fill `headline`, optional punchy `punchline` or `stat`, and crisp 2-line `body`.\n"
-        f"- If layout is 'question': fill strong personal `headline` and engaging `prompt`.\n\n"
+        f"- If layout is 'quiz': provide exactly 3 short sharp Persian options in `options`, short punchy `stat` (e.g. '۸۵٪ اشتباه جواب می‌دن'), keep `body` empty.\n"
+        f"- If layout is 'myth': fill `myth`, `truth`, and 1-line takeaway in `body`.\n"
+        f"- If layout is 'fact': fill `headline`, bold `punchline` (short 4-7 words), and crisp 2-line `body`.\n"
+        f"- If layout is 'question': fill strong personal `headline` and engaging 2-line `prompt`.\n\n"
         f"STRICT RULES:\n"
         f"1. NEVER repeat or closely overlap any of these already-posted topics:\n{avoid_list}\n"
         f"2. Use ONLY 100% real, verified facts. NEVER invent numbers or studies.\n"
         f"3. Write ultra-natural spoken Persian — zero robotic/AI phrasing.\n"
-        f"4. CTA must force a fast DM reply ending with 👇.\n"
+        f"4. Keep headline under 75 chars, CTA under 85 chars ending with 👇, and force a fast DM reply.\n"
         f"Return valid JSON strictly matching the schema."
     )
-
-    interaction = client.interactions.create(
-        model="gemini-4-neon",
-        input=prompt,
-        response_format={
-            "type": "text",
-            "mime_type": "application/json",
-            "schema": STORY_JSON_SCHEMA,
-        },
-    )
-    spec = json.loads(interaction.output_text)
+    raw_json = call_gemini_text(api_key, prompt, json_schema=STORY_JSON_SCHEMA)
+    spec = json.loads(raw_json)
     spec["brand"] = brand
     spec["layout"] = layout
     return spec
 
 
-def generate_background_art(client: genai.Client, art_prompt: str, out_path: Path) -> Optional[Path]:
-    full_prompt = (
-        f"{art_prompt}\n"
-        "Composition: 9:16 vertical portrait. Main illuminated subject cleanly framed in upper-middle third "
-        "(20% to 48% from top). Bottom 55% smooth dark obsidian negative space for white typography. "
-        "STRICTLY NO text, NO letters, NO numbers, NO watermarks, NO logos."
-    )
-    for model_name in ("gemini-nano-banana-2.1", "gemini-3.1-flash-lite-image"):
-        try:
-            res = client.interactions.create(
-                model=model_name,
-                input=full_prompt,
-                response_format={
-                    "type": "image",
-                    "aspect_ratio": "9:16",
-                    "mime_type": "image/jpeg",
-                },
-            )
-            if res.output_image and res.output_image.data:
-                raw_bytes = (
-                    base64.b64decode(res.output_image.data)
-                    if isinstance(res.output_image.data, str)
-                    else res.output_image.data
+def pick_background_art(api_key: str, brand: str, layout: str, art_prompt: str, out_path: Path) -> Optional[Path]:
+    # Try live Nano Banana image generation only if enabled (Paid Tier); fast-fallback to curated brand assets
+    if os.environ.get("ENABLE_LIVE_IMAGE_GEN") == "1":
+        for model in IMAGE_MODELS:
+            try:
+                data = gemini_interaction(
+                    api_key,
+                    {
+                        "model": model,
+                        "input": f"{art_prompt}. 9:16 vertical dark editorial, subject in upper-middle third, bottom 55% dark negative space, NO text, NO logos.",
+                        "response_format": {"type": "image", "aspect_ratio": "9:16", "mime_type": "image/jpeg"},
+                    },
+                    timeout=45,
                 )
-                out_path.write_bytes(raw_bytes)
-                print(f"Generated 9:16 art with {model_name}: {out_path.name}")
-                return out_path
-        except Exception as exc:
-            print(f"Warning: {model_name} image generation failed ({exc}); trying fallback...", file=sys.stderr)
+                img_bytes = extract_image_from_interaction(data)
+                if img_bytes:
+                    out_path.write_bytes(img_bytes)
+                    print(f"  [art] Generated fresh 9:16 art with {model}", flush=True)
+                    return out_path
+            except Exception as e:
+                print(f"  [art] {model} skipped ({e})", flush=True)
+
+    # Use bundled high-contrast Nano Banana brand hero background for visual layouts (quiz & fact),
+    # and clean pure-dark editorial typography for myth & question so feed alternates crisply!
+    if layout in ("quiz", "fact"):
+        bundled = ASSETS_DIR / f"{brand}_bg.jpg"
+        if bundled.exists():
+            print(f"  [art] Using bundled cinematic brand background: {bundled.name}", flush=True)
+            return bundled
     return None
 
 
-def handle_youtube_comments(client: genai.Client, mcp: ComposioMCPClient, history: Dict[str, Any]) -> None:
+def handle_youtube_comments(api_key: str, mcp: ComposioMCPClient, history: Dict[str, Any]) -> None:
     yt_cfg = history.get("youtube", {}).get("omittedhq")
     if not yt_cfg:
         return
@@ -207,7 +273,6 @@ def handle_youtube_comments(client: genai.Client, mcp: ComposioMCPClient, histor
             text = (snip.get("textDisplay") or "").strip()
             existing_replies = thread.get("replies", {}).get("comments", [])
 
-            # Skip own comments, empty comments, already replied comments, or threads we already replied to
             if not cid or not text or cid in replied_set or author_channel == channel_id:
                 continue
             if any(r.get("snippet", {}).get("authorChannelId", {}).get("value") == channel_id for r in existing_replies):
@@ -217,13 +282,11 @@ def handle_youtube_comments(client: genai.Client, mcp: ComposioMCPClient, histor
 
             reply_prompt = (
                 "You are the calm, documentary-grade voice of the English YouTube channel OmittedFiles (@OmittedHQ). "
-                "Read this viewer comment on one of our declassified history/mystery videos:\n"
-                f"Comment: {text}\n\n"
-                "If this comment is spam, pure gibberish, or toxic trolling not worth replying to, output ONLY: SKIP\n"
-                "Otherwise write a brief, sharp, authentic 1-2 sentence reply in natural English (no emojis spam, no 'Great comment!', no em-dashes, no AI clichés) that adds substance or invites the viewer to keep digging."
+                f"Viewer comment:\n{text}\n\n"
+                "If spam, gibberish, or toxic trolling, output ONLY: SKIP\n"
+                "Otherwise write a sharp, authentic 1-2 sentence reply in natural English (no emoji spam, no 'Great comment!', no em-dashes)."
             )
-            gen = client.interactions.create(model="gemini-4-neon", input=reply_prompt)
-            reply_text = (gen.output_text or "").strip()
+            reply_text = call_gemini_text(api_key, reply_prompt).strip()
             if not reply_text or reply_text.upper() == "SKIP":
                 continue
 
@@ -250,15 +313,15 @@ def handle_youtube_comments(client: genai.Client, mcp: ComposioMCPClient, histor
                     "tools": reply_tools,
                 },
             )
-            print(f"[youtube:@omittedhq] Replied to {len(reply_tools)} new comments.")
+            print(f"[youtube:@omittedhq] Replied to {len(reply_tools)} new comments.", flush=True)
         else:
-            print("[youtube:@omittedhq] No new unanswered comments to reply to.")
+            print("[youtube:@omittedhq] Checked comments — no new unanswered viewer comments.", flush=True)
 
         if new_replied_ids:
             yt_cfg.setdefault("replied_comment_ids", []).extend(new_replied_ids)
             yt_cfg["replied_comment_ids"] = yt_cfg["replied_comment_ids"][-200:]
     except Exception as exc:
-        print(f"Warning: YouTube comment sync skipped due to error: {exc}", file=sys.stderr)
+        print(f"Warning: YouTube comment sync skipped ({exc})", file=sys.stderr, flush=True)
 
 
 def prune_old_published(max_age_hours: int = 36) -> None:
@@ -278,7 +341,7 @@ def git_push_files(paths: List[str], message: str) -> None:
     subprocess.run(["git", "push", "origin", "HEAD"], cwd=BASE_DIR, check=True)
 
 
-def wait_for_public_url(url: str, timeout_sec: int = 45) -> None:
+def wait_for_public_url(url: str, timeout_sec: int = 60) -> None:
     deadline = time.time() + timeout_sec
     while time.time() < deadline:
         try:
@@ -294,37 +357,39 @@ def wait_for_public_url(url: str, timeout_sec: int = 45) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dry-run", action="store_true", help="Render stories locally without git push or publish")
+    parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
+    api_key = os.environ["GEMINI_API_KEY"]
     history = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
-    client = genai.Client()
     ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d_%H%M%S")
     prune_old_published()
 
+    shift_map = {"darycheh": -180, "blackgarage": -210, "mohammadpooya": -20}
     generated: Dict[str, Dict[str, Any]] = {}
+
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         for brand_key in IG_BRANDS:
             acct = history["accounts"][brand_key]
             past_topics = [p.get("topic", "") for p in acct.get("posted", [])]
             layout = next_layout(acct.get("posted", []))
-            print(f"[{brand_key}] Generating '{layout}' story spec with Gemini 4 Neon...")
-            spec = generate_story_spec(client, brand_key, layout, past_topics)
+            print(f"[{brand_key}] Generating '{layout}' story spec...", flush=True)
+            spec = generate_story_spec(api_key, brand_key, layout, past_topics)
 
-            art_file = generate_background_art(client, spec["art_prompt_en"], tmp / f"{brand_key}_bg.jpg")
+            art_file = pick_background_art(api_key, brand_key, layout, spec["art_prompt_en"], tmp / f"{brand_key}_bg.jpg")
             if art_file:
                 spec["bg_image"] = str(art_file)
-                spec["bg_shift_y"] = -160
+                spec["bg_shift_y"] = shift_map.get(brand_key, -160)
 
             out_name = f"{brand_key}_{ts}.jpg"
             out_jpg = PUBLISHED_DIR / out_name
             render_story(spec, out_jpg)
-            print(f"[{brand_key}] Rendered 1080x1920 JPEG -> {out_jpg}")
+            print(f"[{brand_key}] Rendered 1080x1920 JPEG -> {out_jpg.name}", flush=True)
             generated[brand_key] = {"spec": spec, "filename": out_name, "path": out_jpg}
 
     if args.dry_run:
-        print("DRY RUN complete. Stories rendered locally in published/.")
+        print("DRY RUN complete.", flush=True)
         return
 
     repo = os.environ["GITHUB_REPOSITORY"]
@@ -339,7 +404,7 @@ def main() -> None:
         url = f"https://raw.githubusercontent.com/{repo}/{branch}/published/{item['filename']}"
         wait_for_public_url(url)
         raw_urls[brand_key] = url
-        print(f"[{brand_key}] Public CDN URL ready: {url}")
+        print(f"[{brand_key}] Public CDN URL ready: {url}", flush=True)
 
     # 2. Publish all 3 Instagram Stories via Composio Connect MCP
     mcp = ComposioMCPClient(consumer_api_key=composio_key)
@@ -366,7 +431,7 @@ def main() -> None:
         if not r.get("successful"):
             raise RuntimeError(f"Container creation failed for {bk}: {r}")
         creation_ids[bk] = r["data"]["id"]
-        print(f"[{bk}] Container created: {creation_ids[bk]}")
+        print(f"[{bk}] Container created: {creation_ids[bk]}", flush=True)
 
     publish_tools = [
         {
@@ -387,7 +452,7 @@ def main() -> None:
         if not r.get("successful"):
             raise RuntimeError(f"Story publish failed for {bk}: {r}")
         story_ids[bk] = r["data"]["id"]
-        print(f"[{bk}] Published Story ID: {story_ids[bk]}")
+        print(f"[{bk}] Published Story ID: {story_ids[bk]}", flush=True)
 
     # 3. Verify live stories
     verify_tools = [
@@ -416,14 +481,14 @@ def main() -> None:
                 "image_url": raw_urls[bk],
             }
         )
-        print(f"[{bk}] LIVE VERIFIED: {permalink or story_ids[bk]}")
+        print(f"[{bk}] LIVE VERIFIED: {permalink or story_ids[bk]}", flush=True)
 
     # 4. Smart comment replies on @OmittedHQ YouTube channel
-    handle_youtube_comments(client, mcp, history)
+    handle_youtube_comments(api_key, mcp, history)
 
     HISTORY_PATH.write_text(json.dumps(history, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     git_push_files(["history.json"], f"chore: record run {ts}")
-    print("ALL DONE — 3 Instagram stories published + YouTube comments synced!")
+    print("ALL DONE — 3 Instagram stories published + YouTube comments synced!", flush=True)
 
 
 if __name__ == "__main__":

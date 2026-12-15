@@ -372,7 +372,7 @@ def render_story(spec: dict, out_jpg: Path) -> None:
             f"--screenshot={str(png_file)}",
             html_file.resolve().as_uri(),
         ]
-        subprocess.run(cmd, check=True, capture_output=True, text=True)
+        subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=60)
         if not png_file.exists():
             raise RuntimeError("Headless browser did not produce PNG screenshot.")
         convert_png_to_jpeg(png_file, out_jpg, quality=93)
