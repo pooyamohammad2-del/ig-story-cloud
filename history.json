@@ -20,6 +20,15 @@
           "headline": "تا ۵ ثانیه دیگه به «یک خرسِ قطبیِ سفید» فکر نکن!",
           "story_id": "18193283296411041",
           "permalink": "https://www.instagram.com/stories/darycheh_/4052591158815468862"
+        },
+        {
+          "timestamp_utc": "2026-12-15T11:00:33+0000",
+          "layout": "question",
+          "topic": "Confirmation Bias",
+          "headline": "چرا هرچی سند میخوای برای حرفت پیدا میشه؟",
+          "story_id": "18124015634067725",
+          "permalink": "https://www.instagram.com/stories/darycheh_/4052640608595072410",
+          "image_url": "https://raw.githubusercontent.com/pooyamohammad2-del/ig-story-cloud/main/published/darycheh_20261215_105953.jpg"
         }
       ]
     },
@@ -43,6 +52,15 @@
           "headline": "اولین ماشینِ تولید انبوه که از مرز ۴۰۰ کیلومتر بر ساعت رد شد کدوم بود؟",
           "story_id": "18391784770300873",
           "permalink": "https://www.instagram.com/stories/blackgarage.media/4052591437460612630"
+        },
+        {
+          "timestamp_utc": "2026-12-15T11:00:33+0000",
+          "layout": "myth",
+          "topic": "خاموش کردن کولر در سربالایی",
+          "headline": "خاموش کردن کولر برای کشش بیشتر؟",
+          "story_id": "18661687993000242",
+          "permalink": "https://www.instagram.com/stories/blackgarage.media/4052640610423683999",
+          "image_url": "https://raw.githubusercontent.com/pooyamohammad2-del/ig-story-cloud/main/published/blackgarage_20261215_105953.jpg"
         }
       ]
     },
@@ -58,6 +76,15 @@
           "headline": "با ریسک به ریوارد ۱ به ۲، با چه وین‌ریتی حسابت سر‌به‌سر می‌شه؟",
           "story_id": "17962415202332576",
           "permalink": "https://www.instagram.com/stories/mohammadpooya.fx/4052602471121777980"
+        },
+        {
+          "timestamp_utc": "2026-12-15T11:00:33+0000",
+          "layout": "myth",
+          "topic": "روانشناسی ترید - دامِ انتقام از بازار",
+          "headline": "چرا انتقام از بازار حساب‌ت رو خالی می‌کنه؟",
+          "story_id": "18506654056108401",
+          "permalink": "https://www.instagram.com/stories/mohammadpooya.fx/4052640604987959729",
+          "image_url": "https://raw.githubusercontent.com/pooyamohammad2-del/ig-story-cloud/main/published/mohammadpooya_20261215_105953.jpg"
         }
       ]
     }
@@ -67,7 +94,10 @@
       "handle": "@omittedhq",
       "channel_id": "UC6huBoCqiXejfi2OZKjyQlg",
       "composio_account_id": "youtube_seemer-wonder",
-      "replied_comment_ids": []
+      "replied_comment_ids": [
+        "Ugx02kDX32AiYeMntLF4AaABAg",
+        "UgyQ2UmbKoCsZptsYnd4AaABAg"
+      ]
     }
   }
 }
