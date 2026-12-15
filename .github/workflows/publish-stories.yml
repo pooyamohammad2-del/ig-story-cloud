@@ -1,0 +1,51 @@
+name: Auto Publish Instagram Stories & YouTube Comments (Every 4.5h Tehran)
+
+on:
+  schedule:
+    # Iran Standard Time (Asia/Tehran) is permanently UTC+3:30 (no DST)
+    # 05:30 UTC = 09:00 Tehran | 14:30 UTC = 18:00 Tehran
+    - cron: '30 5,14 * * *'
+    # 10:00 UTC = 13:30 Tehran | 19:00 UTC = 22:30 Tehran
+    - cron: '0 10,19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ig-stories-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download Vazirmatn Persian fonts
+        run: |
+          mkdir -p fonts
+          for w in Regular SemiBold Bold Black; do
+            curl -fsSL "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf/Vazirmatn-${w}.ttf" -o "fonts/Vazirmatn-${w}.ttf"
+          done
+
+      - name: Configure Git bot identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Generate, render, and publish stories for all 3 IG pages + YouTube replies
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
+        run: python run_stories.py
