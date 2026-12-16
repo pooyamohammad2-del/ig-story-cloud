@@ -738,8 +738,9 @@ def handle_instagram_dms(
                 acct.setdefault("replied_dm_ids", []).extend(all_recorded)
                 acct["replied_dm_ids"] = list(dict.fromkeys(acct["replied_dm_ids"]))[-400:]
         except Exception as exc:
-            print(f"Warning: Instagram DM sync failed for @{own_username} ({exc})", file=sys.stderr, flush=True)
-            brand_sum["errors"].append(str(exc))
+            err_short = f"{type(exc).__name__}: {str(exc)[:200]}"
+            print(f"Warning: Instagram DM sync failed for @{own_username} ({err_short})", file=sys.stderr, flush=True)
+            brand_sum["errors"].append(err_short)
 
         summary["brands"][brand_key] = brand_sum
 
@@ -901,8 +902,8 @@ def git_push_files(paths: List[str], message: str) -> None:
     if not existing:
         return
     subprocess.run(["git", "add", "--all", *existing], cwd=BASE_DIR, check=True)
-    status = subprocess.run(["git", "status", "--porcelain"], cwd=BASE_DIR, capture_output=True, text=True, check=True)
-    if not status.stdout.strip():
+    staged = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=BASE_DIR)
+    if staged.returncode == 0:
         return
     subprocess.run(["git", "commit", "-m", message], cwd=BASE_DIR, check=True)
     subprocess.run(["git", "push", "origin", "HEAD"], cwd=BASE_DIR, check=True)

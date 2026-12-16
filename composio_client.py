@@ -72,17 +72,22 @@ class ComposioMCPClient:
     def call_tool(self, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         resp = self._rpc("tools/call", {"name": name, "arguments": arguments})
         if "error" in resp:
-            raise RuntimeError(f"MCP error calling {name}: {resp['error']}")
+            raise RuntimeError(f"MCP error calling {name}: {str(resp['error'])[:240]}")
         result = resp.get("result", {})
-        if result.get("isError"):
-            raise RuntimeError(f"Tool error in {name}: {result}")
+        parsed: Optional[Dict[str, Any]] = None
         for item in result.get("content", []):
             if item.get("type") == "text":
                 try:
-                    return json.loads(item["text"])
+                    parsed = json.loads(item["text"])
                 except json.JSONDecodeError:
-                    return {"text": item["text"]}
-        return result
+                    parsed = {"text": item["text"]}
+                break
+        if result.get("isError"):
+            if isinstance(parsed, dict) and isinstance((parsed.get("data") or {}).get("results"), list):
+                return parsed
+            err_summary = (parsed.get("error") if isinstance(parsed, dict) else None) or str(result)[:240]
+            raise RuntimeError(f"Tool error in {name}: {str(err_summary)[:240]}")
+        return parsed if parsed is not None else result
 
     def init_instagram_session(self) -> str:
         res = self.call_tool(
