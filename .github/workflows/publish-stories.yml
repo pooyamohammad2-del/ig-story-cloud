@@ -8,21 +8,40 @@ on:
     # 10:00 UTC = 13:30 Tehran | 19:00 UTC = 22:30 Tehran
     - cron: '0 10,19 * * *'
   workflow_dispatch:
+    inputs:
+      brand:
+        description: 'Target brand (all, mohammadpooya, darycheh, blackgarage)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - mohammadpooya
+          - darycheh
+          - blackgarage
+      force_cta:
+        description: 'Force CTA even on @mohammadpooya.fx'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
-  group: ig-stories-publish
+  group: ig-stories-sync
   cancel-in-progress: false
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -36,7 +55,9 @@ jobs:
         run: |
           mkdir -p fonts
           for w in Regular SemiBold Bold Black; do
-            curl -fsSL "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf/Vazirmatn-${w}.ttf" -o "fonts/Vazirmatn-${w}.ttf"
+            if [ ! -f "fonts/Vazirmatn-${w}.ttf" ]; then
+              curl -fsSL "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf/Vazirmatn-${w}.ttf" -o "fonts/Vazirmatn-${w}.ttf"
+            fi
           done
 
       - name: Configure Git bot identity
@@ -44,8 +65,15 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Generate, render, and publish stories for all 3 IG pages + YouTube replies
+      - name: Generate, render, and publish stories + DM & YouTube sync
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
-        run: python -u run_stories.py
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRAND="${{ inputs.brand || 'all' }}"
+          FORCE_FLAG=""
+          if [ "${{ inputs.force_cta }}" = "true" ]; then
+            FORCE_FLAG="--force-cta"
+          fi
+          python -u run_stories.py --mode stories --brand "$BRAND" $FORCE_FLAG

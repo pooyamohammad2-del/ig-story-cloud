@@ -66,19 +66,19 @@ THEMES = {
         "brand_name": "POOYA FX",
         "tagline": "ترید طلا و روانشناسی بازار",
         "handle": "@mohammadpooya.fx",
-        "bg": "radial-gradient(circle at 78% 18%, rgba(245,158,11,0.22), transparent 44%), radial-gradient(circle at 20% 78%, rgba(16,185,129,0.14), transparent 46%), linear-gradient(165deg, #070709 0%, #12100B 52%, #08080A 100%)",
+        "bg": "radial-gradient(circle at 78% 18%, rgba(245,158,11,0.20), transparent 44%), radial-gradient(circle at 20% 78%, rgba(16,185,129,0.12), transparent 46%), linear-gradient(165deg, #070709 0%, #12100B 52%, #08080A 100%)",
         "scrim": "linear-gradient(180deg, rgba(7,7,9,0.70) 0%, rgba(7,7,9,0.06) 24%, rgba(7,7,9,0.10) 42%, rgba(10,9,7,0.84) 56%, rgba(7,7,9,0.96) 78%, rgba(7,7,9,0.99) 100%)",
         "accent": "#F59E0B",
-        "accent_soft": "rgba(245, 158, 11, 0.16)",
-        "accent_border": "rgba(245, 158, 11, 0.48)",
-        "card_bg": "rgba(18, 16, 12, 0.82)",
+        "accent_soft": "rgba(245, 158, 11, 0.15)",
+        "accent_border": "rgba(245, 158, 11, 0.46)",
+        "card_bg": "rgba(18, 16, 12, 0.84)",
         "card_border": "rgba(245, 158, 11, 0.24)",
         "text_main": "#FFFBEB",
         "text_muted": "#E7E5E4",
-        "cta_bg": "linear-gradient(135deg, #F59E0B 0%, #D97706 60%, #B45309 100%)",
-        "cta_text": "#09090B",
-        "cta_glow": "0 16px 48px rgba(245, 158, 11, 0.40)",
-        "grid_color": "rgba(245, 158, 11, 0.045)",
+        "cta_bg": "rgba(245, 158, 11, 0.14)",
+        "cta_text": "#FDE68A",
+        "cta_glow": "0 12px 36px rgba(0, 0, 0, 0.42)",
+        "grid_color": "rgba(245, 158, 11, 0.04)",
     },
 }
 
@@ -98,6 +98,7 @@ def font_url(filename: str) -> str:
 
 
 def build_body_html(spec: dict) -> str:
+    brand_key = spec.get("brand", "darycheh")
     layout = spec.get("layout", "fact")
     headline = escape(spec.get("headline", ""))
     punchline = escape(spec.get("punchline", ""))
@@ -107,9 +108,20 @@ def build_body_html(spec: dict) -> str:
 
     punch_html = f'<div class="punch-pill">{punchline}</div>' if punchline else ""
 
+    if layout == "note":
+        return f"""
+        <div class="note-accent-bar"></div>
+        <h1 class="headline headline-xl">{headline}</h1>
+        {punch_html}
+        <div class="main-card note-card">
+          <p class="card-body note-body">{body}</p>
+        </div>
+        """
+
     if layout == "myth":
         myth = escape(spec.get("myth", ""))
         truth = escape(spec.get("truth", ""))
+        truth_label = "واقعیت بازار" if brand_key == "mohammadpooya" else "واقعیت علمی"
         return f"""
         <h1 class="headline">{headline}</h1>
         {punch_html}
@@ -119,7 +131,7 @@ def build_body_html(spec: dict) -> str:
             <div class="box-text">{myth}</div>
           </div>
           <div class="box box-truth">
-            <div class="box-tag tag-truth">واقعیت علمی</div>
+            <div class="box-tag tag-truth">{truth_label}</div>
             <div class="box-text">{truth}</div>
           </div>
         </div>
@@ -178,7 +190,9 @@ def build_html(spec: dict) -> str:
     brand_key = spec.get("brand", "darycheh")
     theme = THEMES[brand_key]
     badge = escape(spec.get("badge", theme["tagline"]))
-    cta = escape(spec.get("cta", "نظرت رو همین پایین ریپلای کن"))
+    raw_cta = (spec.get("cta") or "").strip()
+    cta_class = "cta-bar cta-subtle" if brand_key == "mohammadpooya" else "cta-bar"
+    cta_html = f'<div class="{cta_class}">{escape(raw_cta)}</div>' if raw_cta else ""
     source = escape(spec.get("source", ""))
     bg_image = spec.get("bg_image", "")
     bg_shift_y = int(spec.get("bg_shift_y", 0))
@@ -191,7 +205,7 @@ def build_html(spec: dict) -> str:
 
     content_html = build_body_html(spec)
     stage_align = "flex-end" if has_bg else "center"
-    stage_pad_bottom = "28px" if has_bg else "20px"
+    stage_pad_bottom = "44px" if (has_bg and not raw_cta) else ("28px" if has_bg else "20px")
 
     return f"""<!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -237,6 +251,10 @@ def build_html(spec: dict) -> str:
   .brand-dot {{ width: 14px; height: 14px; border-radius: 50%; background: {theme['accent']}; box-shadow: 0 0 18px {theme['accent']}; }}
   .brand-name {{ font-size: 26px; font-weight: 800; color: {theme['text_main']}; opacity: 0.9; text-shadow: 0 4px 18px rgba(0,0,0,0.65); }}
   .center-stage {{ flex: 1; display: flex; flex-direction: column; justify-content: {stage_align}; gap: 28px; padding: 18px 0 {stage_pad_bottom} 0; }}
+  .note-accent-bar {{
+    width: 96px; height: 6px; border-radius: 999px;
+    background: linear-gradient(90deg, {theme['accent']}, transparent);
+  }}
   .stat-card {{
     align-self: flex-start; padding: 20px 34px; border-radius: 26px;
     background: rgba(10, 14, 26, 0.78); border: 2px solid {theme['accent_border']}; backdrop-filter: blur(16px);
@@ -249,7 +267,7 @@ def build_html(spec: dict) -> str:
     font-size: 28px; font-weight: 900; color: {theme['accent']};
   }}
   .headline {{ font-size: 62px; font-weight: 900; line-height: 1.36; color: {theme['text_main']}; text-shadow: 0 10px 36px rgba(0,0,0,0.75); }}
-  .headline-xl {{ font-size: 68px; line-height: 1.32; }}
+  .headline-xl {{ font-size: 68px; line-height: 1.34; }}
   .punch-pill {{
     align-self: flex-start; padding: 16px 30px; border-radius: 22px;
     background: {theme['accent_soft']}; border: 2px solid {theme['accent']};
@@ -261,7 +279,9 @@ def build_html(spec: dict) -> str:
     border-right: 8px solid {theme['accent']}; border-radius: 28px; padding: 34px 38px;
     backdrop-filter: blur(18px); box-shadow: 0 20px 56px rgba(0,0,0,0.48);
   }}
+  .note-card {{ padding: 44px 46px; }}
   .card-body {{ font-size: 35px; font-weight: 600; line-height: 1.72; color: {theme['text_muted']}; }}
+  .note-body {{ font-size: 39px; font-weight: 600; line-height: 1.84; color: {theme['text_main']}; }}
   .lead {{ font-size: 35px; font-weight: 700; line-height: 1.62; color: {theme['text_muted']}; text-shadow: 0 4px 20px rgba(0,0,0,0.65); }}
   .split-stack {{ display: flex; flex-direction: column; gap: 22px; }}
   .box {{ border-radius: 26px; padding: 28px 34px; background: {theme['card_bg']}; border: 2px solid {theme['card_border']}; backdrop-filter: blur(16px); }}
@@ -291,9 +311,16 @@ def build_html(spec: dict) -> str:
     font-size: 32px; font-weight: 900; line-height: 1.45; color: {theme['cta_text']};
     box-shadow: {theme['cta_glow']};
   }}
+  .cta-subtle {{
+    padding: 22px 32px; border-radius: 22px;
+    border: 2px solid {theme['accent_border']};
+    backdrop-filter: blur(14px);
+    font-size: 30px; font-weight: 700;
+  }}
   .footer-meta {{
     display: flex; justify-content: space-between; align-items: center;
     font-size: 24px; font-weight: 600; color: {theme['text_muted']}; opacity: 0.78; padding: 0 8px;
+    border-top: 1px solid rgba(255,255,255,0.08); padding-top: 16px;
   }}
   .handle {{ direction: ltr; unicode-bidi: isolate; }}
 </style>
@@ -309,7 +336,7 @@ def build_html(spec: dict) -> str:
     </div>
     <div class="center-stage">{content_html}</div>
     <div class="bottom-block">
-      <div class="cta-bar">{cta}</div>
+      {cta_html}
       <div class="footer-meta">
         <span>{source}</span>
         <span class="handle">{escape(theme['handle'])}</span>
@@ -333,7 +360,6 @@ def convert_png_to_jpeg(png_path: Path, jpg_path: Path, quality: int = 93) -> No
     except ImportError:
         pass
 
-    # Fallback on Windows without Pillow
     ps_script = f"""
 Add-Type -AssemblyName System.Drawing
 $img = [System.Drawing.Image]::FromFile('{str(png_path)}')
@@ -384,4 +410,3 @@ if __name__ == "__main__":
         sys.exit(1)
     spec_data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     render_story(spec_data, Path(sys.argv[2]))
-    print(f"OK: {sys.argv[2]}")

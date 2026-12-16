@@ -1,0 +1,56 @@
+{
+  "version": 2,
+  "updated_by": "antigravity",
+  "drive_folder_id": "1Brcenj7ZLoleKztxT1apGuHNB3HioyQk",
+  "drive_folder_name": "IG-Stories-Cloud-Backup",
+  "accounts": {
+    "mohammadpooya": {
+      "enabled": true,
+      "layout_cycle": ["note", "fact", "note", "myth"],
+      "cta_policy": {
+        "mode": "rare_subtle",
+        "every_n_stories": 14,
+        "min_hours": 72,
+        "example_cta": "اگه سوالی درباره مدیریت ریسک یا لایو ۱۶ داری، دایرکت بده خودم جواب می‌دم."
+      },
+      "brief_override": "",
+      "extra_rules": "لحن سنگین، خاکی و واقعیِ یک تریدر طلا؛ بدون هیچ کال‌تواکشن چیپ یا عبارت‌هایی مثل «اینو کامنت کن»، «عدد بفرست» یا ایموجی 👇."
+    },
+    "darycheh": {
+      "enabled": true,
+      "layout_cycle": ["quiz", "myth", "fact", "question"],
+      "cta_policy": {
+        "mode": "always",
+        "every_n_stories": 1,
+        "min_hours": 0
+      },
+      "brief_override": "",
+      "extra_rules": ""
+    },
+    "blackgarage": {
+      "enabled": true,
+      "layout_cycle": ["quiz", "myth", "fact", "question"],
+      "cta_policy": {
+        "mode": "always",
+        "every_n_stories": 1,
+        "min_hours": 0
+      },
+      "brief_override": "",
+      "extra_rules": ""
+    }
+  },
+  "dm_auto_reply": {
+    "enabled": true,
+    "brands": ["mohammadpooya"],
+    "scope": "story_and_trading",
+    "max_message_age_hours": 20,
+    "max_replies_per_run": 10,
+    "live_trade_time": "ساعت ۱۶ به وقت تهران",
+    "blocked_usernames": [],
+    "extra_instructions": ""
+  },
+  "youtube": {
+    "omittedhq_comments_enabled": true
+  },
+  "allow_code_updates_from_drive": true
+}
