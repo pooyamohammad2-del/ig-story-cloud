@@ -79,7 +79,7 @@ class DriveControlBridge:
                 if (st.get("toolkit") or "").lower() == "googledrive":
                     if st.get("has_active_connection"):
                         accounts = st.get("accounts") or []
-                        active = next((a for a in accounts if a.get("status") == "ACTIVE"), None)
+                        active = next((a for a in accounts if str(a.get("status") or "").upper() == "ACTIVE"), None)
                         if active:
                             self.account_id = active.get("id")
                         self.connected = True
@@ -164,7 +164,11 @@ class DriveControlBridge:
             if isinstance(val, str) and val.strip():
                 return val
 
-        file_obj = data.get("file") or data.get("downloaded_file") or data
+        file_obj = (
+            data.get("downloaded_file_content")
+            if isinstance(data.get("downloaded_file_content"), dict)
+            else (data.get("file") or data.get("downloaded_file") or data)
+        )
         if isinstance(file_obj, dict):
             for url_key in ("s3url", "download_url", "url"):
                 u = file_obj.get(url_key)
