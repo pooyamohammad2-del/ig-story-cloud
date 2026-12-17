@@ -95,6 +95,16 @@
           "story_id": "18145029157713768",
           "permalink": "https://www.instagram.com/stories/darycheh_/4053621969487751194",
           "image_url": "https://raw.githubusercontent.com/pooyamohammad2-del/ig-story-cloud/main/published/darycheh_20261216_192931.jpg"
+        },
+        {
+          "timestamp_utc": "2026-12-17T06:02:41+0000",
+          "layout": "question",
+          "topic": "اثرِ میمون (Mere Exposure Effect)",
+          "headline": "چرا یهو از چیزی که قبلاً ازش متنفر بودی، خوشت میاد؟",
+          "has_cta": true,
+          "story_id": "17933142288184036",
+          "permalink": "https://www.instagram.com/stories/darycheh_/4053940237092892253",
+          "image_url": "https://raw.githubusercontent.com/pooyamohammad2-del/ig-story-cloud/main/published/darycheh_20261217_060201.jpg"
         }
       ]
     },
@@ -193,6 +203,16 @@
           "story_id": "18185262364445488",
           "permalink": "https://www.instagram.com/stories/blackgarage.media/4053621969202525970",
           "image_url": "https://raw.githubusercontent.com/pooyamohammad2-del/ig-story-cloud/main/published/blackgarage_20261216_192931.jpg"
+        },
+        {
+          "timestamp_utc": "2026-12-17T06:02:41+0000",
+          "layout": "myth",
+          "topic": "باور غلط گرم کردن موتور درجا",
+          "headline": "روشن کردن ماشین تو هوای سرد و معطلی درجا!",
+          "has_cta": true,
+          "story_id": "17959715883037316",
+          "permalink": "https://www.instagram.com/stories/blackgarage.media/4053940234525993030",
+          "image_url": "https://raw.githubusercontent.com/pooyamohammad2-del/ig-story-cloud/main/published/blackgarage_20261217_060201.jpg"
         }
       ]
     },
@@ -283,6 +303,16 @@
           "story_id": "18085773359353710",
           "permalink": "https://www.instagram.com/stories/mohammadpooya.fx/4053621967969403696",
           "image_url": "https://raw.githubusercontent.com/pooyamohammad2-del/ig-story-cloud/main/published/mohammadpooya_20261216_192931.jpg"
+        },
+        {
+          "timestamp_utc": "2026-12-17T06:02:44+0000",
+          "layout": "fact",
+          "topic": "روانشناسی ترید طلا - اهمیت تایم‌فریم بالاتر در ساختار بازار",
+          "headline": "کندل یک‌دقیقه‌ای طلا تله‌ست",
+          "has_cta": false,
+          "story_id": "18244827775321045",
+          "permalink": "https://www.instagram.com/stories/mohammadpooya.fx/4053940237101002551",
+          "image_url": "https://raw.githubusercontent.com/pooyamohammad2-del/ig-story-cloud/main/published/mohammadpooya_20261217_060201.jpg"
         }
       ],
       "replied_dm_ids": [
