@@ -818,7 +818,7 @@ def handle_youtube_comments(
                 continue
 
             reply_prompt = (
-                "You are the calm, documentary-grade voice of the English YouTube channel OmittedFiles (@OmittedHQ). "
+                "You are the calm, documentary-grade voice of the English YouTube channel Omitted (@OmittedHQ). "
                 f"Viewer comment:\n{text}\n\n"
                 "If spam, gibberish, or toxic trolling, output ONLY: SKIP\n"
                 "Otherwise write a sharp, authentic 1-2 sentence reply in natural English (no emoji spam, no 'Great comment!', no em-dashes)."
