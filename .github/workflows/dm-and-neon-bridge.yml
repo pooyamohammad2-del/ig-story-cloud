@@ -1,9 +1,15 @@
-name: Fast IG DM Replies & Neon Drive Control Sync (Every 20m)
+name: Fast IG DM Replies, Analytics & Neon Drive Control Sync (Every 20m)
 
 on:
   schedule:
     - cron: '*/20 * * * *'
   workflow_dispatch:
+    inputs:
+      force_analytics:
+        description: 'Force immediate refresh of page_analytics.json in Google Drive'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -16,7 +22,7 @@ concurrency:
 jobs:
   sync-and-reply:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,14 +34,22 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
       - name: Configure Git bot identity
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Sync Neon Drive Control Plane & Reply to Fresh Instagram DMs
+      - name: Sync Neon Drive Control Plane, IG Ops, Analytics & Fresh Instagram DMs
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python -u run_stories.py --mode dms
+        run: |
+          FORCE_FLAG=""
+          if [ "${{ inputs.force_analytics }}" = "true" ]; then
+            FORCE_FLAG="--force-analytics"
+          fi
+          python -u run_stories.py --mode dms $FORCE_FLAG
