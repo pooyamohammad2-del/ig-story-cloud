@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from composio_client import ComposioMCPClient
 from drive_bridge import DEFAULT_DRIVE_FOLDER_ID, DEFAULT_DRIVE_FOLDER_NAME, DriveControlBridge, deep_merge
+from ig_ops_and_analytics import process_ig_ops, refresh_page_analytics
 from render_story import render_story
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -200,6 +201,7 @@ def compute_cta_status(
         }
 
     now = now_utc or dt.datetime.now(dt.timezone.utc)
+    # Legacy entries without `has_cta` are treated as True (previous runs always had CTAs)
     last_cta_idx = None
     for idx in range(len(posted) - 1, -1, -1):
         if posted[idx].get("has_cta", True):
@@ -401,6 +403,7 @@ def generate_story_spec(
 
 
 def pick_background_art(api_key: str, brand: str, layout: str, art_prompt: str, out_path: Path) -> Optional[Path]:
+    # Pure text editorial cards for @mohammadpooya.fx 'note' layout
     if brand == "mohammadpooya" and layout == "note":
         return None
 
@@ -540,6 +543,7 @@ def handle_instagram_dms(
                 continue
 
             conversations = (conv_resp.get("data") or {}).get("data") or []
+            # Filter conversations updated within max_age_hours
             fresh_conv_ids = []
             for c in conversations[:15]:
                 cid = c.get("id")
@@ -580,7 +584,7 @@ def handle_instagram_dms(
                 },
             )
 
-            pending_sends: List[Tuple[str, str, Dict[str, Any]]] = []
+            pending_sends: List[Tuple[str, str, Dict[str, Any]]] = []  # (mid, sender_username, tool_payload)
             skipped_ids: List[str] = []
 
             for res_item in msgs_res["data"]["results"]:
@@ -591,6 +595,7 @@ def handle_instagram_dms(
                 if not messages:
                     continue
 
+                # Collect our own messaging IDs from `to` / `from` where username matches own_username
                 own_ids = {ig_user_id}
                 for m in messages:
                     f_obj = m.get("from") or {}
@@ -609,18 +614,25 @@ def handle_instagram_dms(
                 created_dt = _parse_utc(latest.get("created_time", ""))
                 story_ref = latest.get("story") or {}
 
+                # Strict safety checks:
+                # 1. Never reply to ourselves (by ID OR username!)
                 if not mid or not sender_id or sender_id in own_ids or sender_username.lower() == own_username:
                     continue
+                # 2. Skip already handled messages
                 if mid in replied_set:
                     continue
+                # 3. Skip blocked usernames (e.g. close friends configured in control.json)
                 if sender_username.lower() in blocked_users:
                     brand_sum["skipped"] += 1
                     continue
+                # 4. Skip messages outside Meta's safe messaging window
                 if created_dt and (now_utc - created_dt).total_seconds() / 3600.0 > max_age_hours:
                     continue
+                # 5. Skip empty/attachment-only messages without text
                 if not text:
                     continue
 
+                # Build short thread context (oldest -> newest, up to 4 messages)
                 thread_lines = []
                 for m in reversed(messages[:4]):
                     mf = m.get("from") or {}
@@ -702,6 +714,7 @@ def handle_instagram_dms(
                         brand_sum["recent_actions"].append({"to": f"@{uname}", "status": "replied"})
                     else:
                         err_txt = str(r)[:220]
+                        # Retry once without reply_to_message_id if not 2534022 window error
                         if "2534022" in err_txt:
                             skipped_ids.append(mid)
                             brand_sum["errors"].append(f"@{uname}: 24h window/webhook (2534022)")
@@ -736,6 +749,7 @@ def handle_instagram_dms(
             all_recorded = sent_ids + skipped_ids
             if all_recorded:
                 acct.setdefault("replied_dm_ids", []).extend(all_recorded)
+                # Deduplicate preserving order, keep latest 400 IDs
                 acct["replied_dm_ids"] = list(dict.fromkeys(acct["replied_dm_ids"]))[-400:]
         except Exception as exc:
             err_short = f"{type(exc).__name__}: {str(exc)[:200]}"
@@ -902,6 +916,7 @@ def git_push_files(paths: List[str], message: str) -> None:
     if not existing:
         return
     subprocess.run(["git", "add", "--all", *existing], cwd=BASE_DIR, check=True)
+    # Check ONLY staged changes so untracked files like __pycache__/ never trigger an empty commit
     staged = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=BASE_DIR)
     if staged.returncode == 0:
         return
@@ -930,6 +945,8 @@ def build_drive_status(
     mode: str,
     dm_summary: Optional[Dict[str, Any]] = None,
     yt_summary: Optional[Dict[str, Any]] = None,
+    ig_ops_summary: Optional[Dict[str, Any]] = None,
+    page_analytics_updated_utc: str = "",
     code_updates: Optional[List[str]] = None,
     code_errors: Optional[List[str]] = None,
     trigger_note: str = "",
@@ -963,6 +980,8 @@ def build_drive_status(
         "accounts": accounts_status,
         "dm_auto_reply": dm_summary or {"enabled": bool((control.get("dm_auto_reply") or {}).get("enabled", True))},
         "youtube": yt_summary or {"enabled": bool((control.get("youtube") or {}).get("omittedhq_comments_enabled", True))},
+        "ig_ops": ig_ops_summary,
+        "page_analytics_updated_utc": page_analytics_updated_utc,
         "applied_code_updates": code_updates or [],
         "code_update_errors": code_errors or [],
         "last_trigger_note": trigger_note,
@@ -988,6 +1007,7 @@ def sync_from_drive(
             changed_repo_files.append("control.json")
             print("[drive-bridge] Synced updated control.json from Google Drive.", flush=True)
     else:
+        # Bootstrap control.json in Drive if missing
         bridge.write_json_file("control.json", control)
 
     drive_queue = bridge.read_json_file("queue.json")
@@ -1022,6 +1042,7 @@ def main() -> None:
     parser.add_argument("--mode", choices=["stories", "dms", "sync", "all"], default="stories")
     parser.add_argument("--brand", default="all", help="all | mohammadpooya | darycheh | blackgarage")
     parser.add_argument("--force-cta", action="store_true", help="Force CTA on this run")
+    parser.add_argument("--force-analytics", action="store_true", help="Force refresh of page_analytics.json in Drive")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--sample", action="store_true", help="Render offline sample card for --dry-run testing without API key")
     args = parser.parse_args()
@@ -1031,6 +1052,7 @@ def main() -> None:
     queue = load_queue()
     ts = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d_%H%M%S")
 
+    # Fast offline sample dry-run for visual QA
     if args.dry_run and args.sample:
         sample_spec = {
             "brand": "mohammadpooya",
@@ -1068,6 +1090,7 @@ def main() -> None:
         )
         if bridge.connect():
             control, queue, trigger, applied_code, code_errors, changed_repo_files = sync_from_drive(bridge, control, queue)
+            # Handle remote trigger.json from Neon in dms/sync mode
             if trigger and trigger.get("run_now") and args.mode in ("dms", "sync"):
                 action = (trigger.get("action") or "publish_stories").strip().lower()
                 t_brand = (trigger.get("brand") or "all").strip().lower()
@@ -1083,6 +1106,10 @@ def main() -> None:
                 elif action == "reply_dms":
                     trigger_note = "Executing reply_dms immediately in current run"
                     print(f"[drive-bridge] {trigger_note}", flush=True)
+                elif action == "refresh_analytics":
+                    args.force_analytics = True
+                    trigger_note = f"Forcing page_analytics.json refresh (brand={t_brand})"
+                    print(f"[drive-bridge] {trigger_note}", flush=True)
                 else:
                     trigger_note = f"Unknown trigger action '{action}'"
                 trigger["run_now"] = False
@@ -1092,8 +1119,32 @@ def main() -> None:
 
     dm_summary: Optional[Dict[str, Any]] = None
     yt_summary: Optional[Dict[str, Any]] = None
+    ig_ops_summary: Optional[Dict[str, Any]] = None
+    page_analytics_updated_utc = ""
+    force_analytics = bool(args.force_analytics)
     queue_modified = False
 
+    # Process Neon's ig_ops.json queue (publish_story, publish_post, publish_reel, reply_comment, delete_comment, send_dm, refresh_analytics)
+    if not args.dry_run and mcp is not None and bridge is not None and bridge.connected:
+        try:
+            ig_ops_summary, ops_force_analytics, control = process_ig_ops(
+                mcp=mcp,
+                bridge=bridge,
+                control=control,
+                control_path=CONTROL_PATH,
+                changed_repo_files=changed_repo_files,
+                published_dir=PUBLISHED_DIR,
+                git_push_fn=git_push_files,
+                wait_url_fn=wait_for_public_url,
+                render_story_fn=render_story,
+            )
+            if ops_force_analytics:
+                force_analytics = True
+        except Exception as exc:
+            print(f"[ig-ops] Unexpected error: {exc}", flush=True)
+            ig_ops_summary = {"status": "error", "error": str(exc)[:260]}
+
+    # === MODE: STORIES (or ALL) ===
     if args.mode in ("stories", "all"):
         if not api_key:
             raise RuntimeError("GEMINI_API_KEY is required for story generation.")
@@ -1248,11 +1299,13 @@ def main() -> None:
 
             changed_repo_files.append("history.json")
 
+        # Also sync DMs & YouTube comments on story runs
         if mcp is not None and api_key:
             dm_summary = handle_instagram_dms(api_key, mcp, history, control)
             yt_summary = handle_youtube_comments(api_key, mcp, history, control)
             changed_repo_files.append("history.json")
 
+    # === MODE: DMS ===
     elif args.mode == "dms":
         if mcp is not None and api_key:
             dm_summary = handle_instagram_dms(api_key, mcp, history, control)
@@ -1267,6 +1320,22 @@ def main() -> None:
     if "history.json" in changed_repo_files:
         HISTORY_PATH.write_text(json.dumps(history, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    # Refresh live page_analytics.json (auto every 2h or immediately when requested)
+    if not args.dry_run and mcp is not None and bridge is not None and bridge.connected:
+        try:
+            analytics_doc = refresh_page_analytics(
+                mcp=mcp,
+                bridge=bridge,
+                force=force_analytics,
+                target_brand=args.brand,
+                max_age_hours=2.0,
+            )
+            if isinstance(analytics_doc, dict):
+                page_analytics_updated_utc = str(analytics_doc.get("updated_utc") or "")
+        except Exception as exc:
+            print(f"[ig-analytics] Unexpected error: {exc}", flush=True)
+
+    # Push private status report back to Google Drive for Neon
     if bridge and bridge.connected:
         status_payload = build_drive_status(
             history,
@@ -1275,6 +1344,8 @@ def main() -> None:
             args.mode,
             dm_summary=dm_summary,
             yt_summary=yt_summary,
+            ig_ops_summary=ig_ops_summary,
+            page_analytics_updated_utc=page_analytics_updated_utc,
             code_updates=applied_code,
             code_errors=code_errors,
             trigger_note=trigger_note,
