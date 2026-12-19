@@ -131,13 +131,28 @@ def _ensure_ig_session(mcp: ComposioMCPClient) -> None:
         mcp.init_instagram_session()
 
 
-def _exec_batch(mcp: ComposioMCPClient, tools: List[Dict[str, Any]], step: str) -> List[Dict[str, Any]]:
+def _exec_batch(mcp: ComposioMCPClient, tools: List[Dict[str, Any]], step: str, chunk_size: int = 4) -> List[Dict[str, Any]]:
     if not tools:
         return []
     _ensure_ig_session(mcp)
-    res = mcp.execute_tools(tools, step)
-    results = (res.get("data") or {}).get("results") or []
-    return [r.get("response") or {} for r in results]
+    all_resps: List[Dict[str, Any]] = []
+    for start in range(0, len(tools), chunk_size):
+        chunk = tools[start : start + chunk_size]
+        tag = f"{step}_{start // chunk_size + 1}" if len(tools) > chunk_size else step
+        res = mcp.execute_tools(chunk, tag)
+        results = (res.get("data") or {}).get("results") or []
+        if not results and res.get("error"):
+            print(f"[ig-analytics] Batch {tag} error: {str(res.get('error'))[:220]}", flush=True)
+            all_resps.extend([{"successful": False, "error": res.get("error")}] * len(chunk))
+            continue
+        # Preserve positional order by index when present
+        ordered: List[Dict[str, Any]] = [{"successful": False}] * len(chunk)
+        for pos, r in enumerate(results):
+            idx = r.get("index", pos)
+            if isinstance(idx, int) and 0 <= idx < len(chunk):
+                ordered[idx] = r.get("response") or {}
+        all_resps.extend(ordered)
+    return all_resps
 
 
 def _save_jpeg_to_published(raw_bytes: bytes, dest_path: Path) -> Path:
