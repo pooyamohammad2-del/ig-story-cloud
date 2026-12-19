@@ -1,10 +1,9 @@
 """Full Instagram Analytics Sync (page_analytics.json) & Action Executor (ig_ops.json) for Neon 4 Gemini.
 
-Gives Neon complete read + write autonomy across ALL 4 connected Instagram accounts via Google Drive:
+Gives Neon complete read + write autonomy across ALL 3 active Instagram accounts via Google Drive:
   - mohammadpooya  (@mohammadpooya.fx)
   - darycheh       (@darycheh_)
   - blackgarage    (@blackgarage.media)
-  - blackgarge     (@blackgarge.media)
 """
 
 from __future__ import annotations
@@ -35,11 +34,6 @@ ALL_IG_ACCOUNTS: Dict[str, Dict[str, str]] = {
         "composio_account_id": "instagram_instep-chuff",
         "ig_user_id": "29511770255180358",
     },
-    "blackgarge": {
-        "username": "blackgarge.media",
-        "composio_account_id": "instagram_psi-comer",
-        "ig_user_id": "28730798726602696",
-    },
 }
 
 BRAND_ALIASES: Dict[str, str] = {
@@ -57,9 +51,6 @@ BRAND_ALIASES: Dict[str, str] = {
     "blackgarage": "blackgarage",
     "blackgarage.media": "blackgarage",
     "@blackgarage.media": "blackgarage",
-    "blackgarge": "blackgarge",
-    "blackgarge.media": "blackgarge",
-    "@blackgarge.media": "blackgarge",
 }
 
 DEFAULT_IG_OPS_TEMPLATE: Dict[str, Any] = {
@@ -259,7 +250,9 @@ def refresh_page_analytics(
         brand_keys = list(ALL_IG_ACCOUNTS.keys())
 
     print(f"[ig-analytics] Refreshing live Instagram analytics for {brand_keys}...", flush=True)
-    pages_out: Dict[str, Any] = dict((existing or {}).get("pages") or {}) if isinstance(existing, dict) else {}
+    pages_out: Dict[str, Any] = {
+        k: v for k, v in (((existing or {}).get("pages") or {}).items()) if k in ALL_IG_ACCOUNTS
+    } if isinstance(existing, dict) else {}
 
     # 1. Batch profile + recent media + active stories for all target accounts
     base_tools: List[Dict[str, Any]] = []
