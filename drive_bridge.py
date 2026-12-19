@@ -123,6 +123,7 @@ class DriveControlBridge:
             "LIST_DRIVE_CONTROL_FILES",
         )
         if not resp.get("successful"):
+            # Fallback: search folder by name
             f_resp = self._exec(
                 "GOOGLEDRIVE_FIND_FILE",
                 {
@@ -147,6 +148,7 @@ class DriveControlBridge:
             )
 
         files = (resp.get("data") or {}).get("files") or []
+        # Keep most recently modified if duplicate names exist
         files.sort(key=lambda f: f.get("modifiedTime", ""))
         self._file_index = {f["name"]: f for f in files if f.get("name") and f.get("id")}
 
@@ -159,11 +161,13 @@ class DriveControlBridge:
         if not isinstance(data, dict):
             return None
 
+        # Direct string content fields
         for key in ("content", "text", "file_content", "downloaded_file_content", "body"):
             val = data.get(key)
             if isinstance(val, str) and val.strip():
                 return val
 
+        # Nested file object with s3url / url / content (Composio returns downloaded_file_content as dict with s3url)
         file_obj = (
             data.get("downloaded_file_content")
             if isinstance(data.get("downloaded_file_content"), dict)
@@ -188,6 +192,74 @@ class DriveControlBridge:
                 return Path(fpath).read_text(encoding="utf-8", errors="replace")
         return None
 
+    def find_file_by_name_anywhere(self, filename: str) -> Optional[Dict[str, Any]]:
+        if not self.connected or not filename:
+            return None
+        if filename in self._file_index:
+            return self._file_index[filename]
+        safe_name = filename.replace("'", "\\'")
+        resp = self._exec(
+            "GOOGLEDRIVE_FIND_FILE",
+            {
+                "q": f"name = '{safe_name}' and trashed = false",
+                "fields": "files(id, name, mimeType, modifiedTime)",
+                "pageSize": 5,
+            },
+            "FIND_DRIVE_FILE_ANYWHERE",
+        )
+        files = (resp.get("data") or {}).get("files") or []
+        if not files:
+            return None
+        files.sort(key=lambda f: f.get("modifiedTime", ""), reverse=True)
+        return files[0]
+
+    def download_media_info(self, file_id: str, fetch_bytes: bool = False) -> Dict[str, Any]:
+        """Download metadata + signed s3url (and optional raw bytes) for a Drive media file."""
+        if not self.connected:
+            raise RuntimeError("Google Drive bridge is not connected.")
+        resp = self._exec("GOOGLEDRIVE_DOWNLOAD_FILE", {"fileId": file_id}, f"DOWNLOAD_MEDIA_{file_id[:8]}")
+        if not resp.get("successful"):
+            raise RuntimeError(f"GOOGLEDRIVE_DOWNLOAD_FILE failed for {file_id}: {str(resp)[:240]}")
+        data = resp.get("data") or {}
+        file_obj = (
+            data.get("downloaded_file_content")
+            if isinstance(data.get("downloaded_file_content"), dict)
+            else (data.get("file") or data.get("downloaded_file") or data)
+        )
+        s3url = ""
+        s3key = ""
+        mime_type = ""
+        name = ""
+        raw_bytes: Optional[bytes] = None
+        if isinstance(file_obj, dict):
+            for k in ("s3url", "download_url", "url"):
+                v = file_obj.get(k)
+                if isinstance(v, str) and v.startswith("http"):
+                    s3url = v
+                    break
+            s3key = str(file_obj.get("s3key") or "")
+            mime_type = str(file_obj.get("mimetype") or file_obj.get("mime_type") or "")
+            name = str(file_obj.get("name") or "")
+            if fetch_bytes:
+                if s3url:
+                    req = urllib.request.Request(s3url, headers={"User-Agent": "ig-story-cloud/2.0"})
+                    with urllib.request.urlopen(req, timeout=90) as r:
+                        raw_bytes = r.read()
+                else:
+                    for b64_key in ("data", "base64", "bytes"):
+                        b64_val = file_obj.get(b64_key)
+                        if isinstance(b64_val, str):
+                            raw_bytes = base64.b64decode(b64_val)
+                            break
+        return {
+            "file_id": file_id,
+            "s3url": s3url,
+            "s3key": s3key,
+            "mime_type": mime_type,
+            "name": name,
+            "bytes": raw_bytes,
+        }
+
     def read_text_file(self, filename: str) -> Optional[str]:
         if not self.connected:
             return None
@@ -204,6 +276,7 @@ class DriveControlBridge:
         raw = self.read_text_file(filename)
         if not raw:
             return None
+        # Strip BOM or accidental markdown code fences Neon might wrap around JSON
         cleaned = raw.strip().lstrip("\ufeff")
         if cleaned.startswith("```"):
             lines = cleaned.splitlines()
@@ -223,6 +296,7 @@ class DriveControlBridge:
         if not self.connected:
             return False
         meta = self._file_index.get(filename)
+        # Never try GOOGLEDRIVE_EDIT_FILE on a Google Doc native file; create a clean plain file instead
         if meta and meta.get("mimeType") != "application/vnd.google-apps.document":
             resp = self._exec(
                 "GOOGLEDRIVE_EDIT_FILE",
@@ -234,6 +308,7 @@ class DriveControlBridge:
             print(f"[drive-bridge] Update failed for '{filename}': {resp}", flush=True)
             return False
 
+        # Create new file then write its content
         create_resp = self._exec(
             "GOOGLEDRIVE_CREATE_FILE",
             {
@@ -281,12 +356,14 @@ class DriveControlBridge:
             if not code or not code.strip():
                 continue
             stripped = code.strip()
+            # Skip already-applied marker files
             if stripped.startswith("# APPLIED_AT:"):
                 continue
             if len(stripped) < 200:
                 errors.append(f"{drive_name}: too short ({len(stripped)} chars), skipped for safety")
                 continue
 
+            # Syntax check before touching repo file
             try:
                 with tempfile.NamedTemporaryFile("w", suffix=".py", encoding="utf-8", delete=False) as tf:
                     tf.write(code)
@@ -304,6 +381,7 @@ class DriveControlBridge:
             target_path = base_dir / target_rel
             target_path.write_text(code, encoding="utf-8")
             applied.append(target_rel)
+            # Mark Drive update file as applied so it won't re-apply next cycle
             self.write_text_file(
                 drive_name,
                 f"# APPLIED_AT: {now_iso}\n# Target: {target_rel}\n# Replace this file with full Python source to push a new update.\n",
