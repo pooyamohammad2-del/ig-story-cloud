@@ -1124,10 +1124,10 @@ def main() -> None:
     force_analytics = bool(args.force_analytics)
     queue_modified = False
 
-    # Process Neon's ig_ops.json queue (publish_story, publish_post, publish_reel, reply_comment, delete_comment, send_dm, refresh_analytics)
+    # Process Neon's ig_ops.json queue (full IG + queue + control commands)
     if not args.dry_run and mcp is not None and bridge is not None and bridge.connected:
         try:
-            ig_ops_summary, ops_force_analytics, control = process_ig_ops(
+            ig_ops_summary, ops_force_analytics, control, ops_q_mod = process_ig_ops(
                 mcp=mcp,
                 bridge=bridge,
                 control=control,
@@ -1137,9 +1137,13 @@ def main() -> None:
                 git_push_fn=git_push_files,
                 wait_url_fn=wait_for_public_url,
                 render_story_fn=render_story,
+                queue=queue,
+                dispatch_fn=dispatch_github_workflow,
             )
             if ops_force_analytics:
                 force_analytics = True
+            if ops_q_mod:
+                queue_modified = True
         except Exception as exc:
             print(f"[ig-ops] Unexpected error: {exc}", flush=True)
             ig_ops_summary = {"status": "error", "error": str(exc)[:260]}
@@ -1328,7 +1332,7 @@ def main() -> None:
                 bridge=bridge,
                 force=force_analytics,
                 target_brand=args.brand,
-                max_age_hours=2.0,
+                max_age_hours=1.0,
             )
             if isinstance(analytics_doc, dict):
                 page_analytics_updated_utc = str(analytics_doc.get("updated_utc") or "")
