@@ -66,7 +66,10 @@ DEFAULT_IG_OPS_TEMPLATE: Dict[str, Any] = {
     "status": "idle",
     "note": (
         "Set status='pending' and add items to 'operations'. Supported ops: "
-        "refresh_analytics, publish_story, publish_post, publish_reel, reply_comment, delete_comment, send_dm, update_control."
+        "refresh_analytics, publish_story, publish_stories, publish_post, publish_reel, "
+        "reply_comment, delete_comment, send_dm (accepts username or recipient_id), "
+        "pause_account, resume_account, add_to_queue, remove_from_queue, clear_queue, "
+        "set_cta, set_dm_reply, set_brief, update_control."
     ),
     "operations": [],
 }
@@ -329,6 +332,33 @@ def refresh_page_analytics(
             for s in _extract_list_items(stories_resp)
         ]
 
+        # 1b. Fetch 7-day account-level insights (reach, views, profile_views, interactions, follows)
+        account_insights_7d: Dict[str, Any] = {}
+        try:
+            since_ts = int((now_utc - dt.timedelta(days=7)).timestamp())
+            until_ts = int(now_utc.timestamp())
+            ai_resps = _exec_batch(
+                mcp,
+                [
+                    {
+                        "account": cid,
+                        "tool_slug": "INSTAGRAM_GET_USER_INSIGHTS",
+                        "arguments": {
+                            "ig_user_id": acct["ig_user_id"],
+                            "metric": ["reach", "views", "profile_views", "accounts_engaged", "total_interactions", "follows_and_unfollows"],
+                            "period": "day",
+                            "metric_type": "total_value",
+                            "since": since_ts,
+                            "until": until_ts,
+                        },
+                    }
+                ],
+                f"FETCH_USER_INSIGHTS_{bk.upper()}",
+            )
+            account_insights_7d = _parse_insights_map(ai_resps[0] if ai_resps else {})
+        except Exception as exc:
+            print(f"[ig-analytics] User insights skipped for {bk}: {exc}", flush=True)
+
         # 2. Fetch per-post insights for up to 10 most recent posts/reels
         insights_by_id: Dict[str, Dict[str, Any]] = {}
         recent_for_insights = [m for m in media_items[:10] if m.get("id")]
@@ -506,6 +536,7 @@ def refresh_page_analytics(
 
         pages_out[bk] = {
             "profile": profile,
+            "account_insights_7d": account_insights_7d,
             "summary": summary,
             "active_stories": active_stories,
             "recent_posts": posts_out,
@@ -530,6 +561,31 @@ def refresh_page_analytics(
     return payload
 
 
+def _resolve_dm_recipient_by_username(mcp: ComposioMCPClient, acct: Dict[str, str], target_username: str) -> str:
+    clean_target = target_username.strip().lstrip("@").lower()
+    if not clean_target:
+        return ""
+    resps = _exec_batch(
+        mcp,
+        [
+            {
+                "account": acct["composio_account_id"],
+                "tool_slug": "INSTAGRAM_LIST_ALL_CONVERSATIONS",
+                "arguments": {"ig_user_id": acct["ig_user_id"], "limit": 25},
+            }
+        ],
+        "LOOKUP_DM_RECIPIENT_BY_USERNAME",
+    )
+    own_u = acct["username"].lower()
+    for conv in _extract_list_items(resps[0] if resps else {}):
+        parts = ((conv.get("participants") or {}).get("data")) or []
+        for p in parts:
+            pu = str(p.get("username") or "").strip().lower()
+            if pu and pu != own_u and pu == clean_target:
+                return str(p.get("id") or "")
+    return ""
+
+
 def process_ig_ops(
     mcp: ComposioMCPClient,
     bridge: DriveControlBridge,
@@ -540,25 +596,27 @@ def process_ig_ops(
     git_push_fn: Callable[[List[str], str], None],
     wait_url_fn: Callable[[str], None],
     render_story_fn: Callable[[Dict[str, Any], Path], None],
-) -> Tuple[Optional[Dict[str, Any]], bool, Dict[str, Any]]:
+    queue: Optional[Dict[str, Any]] = None,
+    dispatch_fn: Optional[Callable[[str, Dict[str, str]], Tuple[bool, str]]] = None,
+) -> Tuple[Optional[Dict[str, Any]], bool, Dict[str, Any], bool]:
     """Execute Neon's ig_ops.json command queue in IG-Stories-Cloud-Backup.
 
-    Returns (ops_summary, force_refresh_analytics, updated_control).
+    Returns (ops_summary, force_refresh_analytics, updated_control, queue_modified).
     """
     if not bridge.connected:
-        return None, False, control
+        return None, False, control, False
 
     doc = bridge.read_json_file("ig_ops.json")
     if doc is None:
         bridge.write_json_file("ig_ops.json", DEFAULT_IG_OPS_TEMPLATE)
-        return None, False, control
+        return None, False, control, False
 
     if str(doc.get("status") or "").strip().lower() != "pending":
-        return None, False, control
+        return None, False, control, False
 
     operations = doc.get("operations") or doc.get("actions") or []
     if not isinstance(operations, list) or not operations:
-        return None, False, control
+        return None, False, control, False
 
     now_utc = dt.datetime.now(dt.timezone.utc)
     now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -566,6 +624,12 @@ def process_ig_ops(
     results: List[Dict[str, Any]] = []
     any_error = False
     force_refresh = False
+    queue_modified = False
+
+    def _save_control() -> None:
+        control_path.write_text(json.dumps(control, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        changed_repo_files.append("control.json")
+        bridge.write_json_file("control.json", control)
 
     print(f"[ig-ops] Processing {len(operations)} pending operation(s) from ig_ops.json...", flush=True)
 
@@ -586,10 +650,124 @@ def process_ig_ops(
                 if not isinstance(patch, dict):
                     raise RuntimeError("update_control requires a 'patch' dict")
                 control = deep_merge(control, patch)
-                control_path.write_text(json.dumps(control, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-                changed_repo_files.append("control.json")
-                bridge.write_json_file("control.json", control)
+                _save_control()
                 results.append({"index": idx, "op": op, "ok": True})
+
+            elif op in ("pause_account", "resume_account"):
+                targets = [bk] if bk else (["mohammadpooya", "darycheh", "blackgarage"] if raw_brand.lower() == "all" else [])
+                if not targets:
+                    raise RuntimeError(f"{op} requires a valid brand or 'all'")
+                enabled_val = op == "resume_account"
+                control.setdefault("accounts", {})
+                for t in targets:
+                    control["accounts"].setdefault(t, {})
+                    control["accounts"][t]["enabled"] = enabled_val
+                _save_control()
+                results.append({"index": idx, "op": op, "brands": targets, "enabled": enabled_val, "ok": True})
+
+            elif op == "set_cta":
+                if not bk:
+                    raise RuntimeError("set_cta requires 'brand'")
+                policy_patch = {}
+                for k in ("mode", "every_n_stories", "min_hours", "example_cta"):
+                    if item.get(k) is not None:
+                        policy_patch[k] = item[k]
+                if not policy_patch:
+                    raise RuntimeError("set_cta needs at least one of mode, every_n_stories, min_hours, example_cta")
+                control.setdefault("accounts", {}).setdefault(bk, {}).setdefault("cta_policy", {})
+                control["accounts"][bk]["cta_policy"].update(policy_patch)
+                _save_control()
+                results.append({"index": idx, "op": op, "brand": bk, "cta_policy": control["accounts"][bk]["cta_policy"], "ok": True})
+
+            elif op == "set_brief":
+                if not bk:
+                    raise RuntimeError("set_brief requires 'brand'")
+                control.setdefault("accounts", {}).setdefault(bk, {})
+                for k in ("brief_override", "extra_rules", "layout_cycle"):
+                    if item.get(k) is not None:
+                        control["accounts"][bk][k] = item[k]
+                _save_control()
+                results.append({"index": idx, "op": op, "brand": bk, "ok": True})
+
+            elif op == "set_dm_reply":
+                dm_cfg = control.setdefault("dm_auto_reply", {})
+                for k in ("enabled", "brands", "scope", "live_trade_time", "extra_instructions", "max_message_age_hours", "max_replies_per_run"):
+                    if item.get(k) is not None:
+                        dm_cfg[k] = item[k]
+                blocked = list(dm_cfg.get("blocked_usernames") or [])
+                if item.get("block_username"):
+                    bu = str(item["block_username"]).strip().lstrip("@")
+                    if bu and bu not in blocked:
+                        blocked.append(bu)
+                if item.get("unblock_username"):
+                    uu = str(item["unblock_username"]).strip().lstrip("@").lower()
+                    blocked = [u for u in blocked if u.lower() != uu]
+                dm_cfg["blocked_usernames"] = blocked
+                _save_control()
+                results.append({"index": idx, "op": op, "ok": True})
+
+            elif op == "add_to_queue":
+                if queue is None:
+                    raise RuntimeError("Queue object not available")
+                if not bk:
+                    raise RuntimeError("add_to_queue requires 'brand'")
+                entry = dict(item.get("story") or item)
+                entry.pop("op", None)
+                entry.pop("action", None)
+                entry["brand"] = bk
+                entry.setdefault("id", f"neon-{ts}-{idx}")
+                entry.setdefault("layout", "note" if bk == "mohammadpooya" else "fact")
+                queue.setdefault("pending", []).append(entry)
+                queue_modified = True
+                results.append({"index": idx, "op": op, "brand": bk, "story_id": entry["id"], "ok": True})
+
+            elif op == "remove_from_queue":
+                if queue is None:
+                    raise RuntimeError("Queue object not available")
+                target_id = str(item.get("id") or item.get("story_id") or "").strip()
+                match_text = str(item.get("headline_contains") or "").strip().lower()
+                before = list(queue.get("pending") or [])
+                kept = []
+                removed = 0
+                for qitem in before:
+                    match = False
+                    if target_id and str(qitem.get("id") or "") == target_id:
+                        match = True
+                    elif match_text and match_text in str(qitem.get("headline") or "").lower():
+                        if not bk or qitem.get("brand") == bk:
+                            match = True
+                    if match:
+                        removed += 1
+                    else:
+                        kept.append(qitem)
+                queue["pending"] = kept
+                if removed:
+                    queue_modified = True
+                results.append({"index": idx, "op": op, "removed": removed, "ok": True})
+
+            elif op == "clear_queue":
+                if queue is None:
+                    raise RuntimeError("Queue object not available")
+                before = list(queue.get("pending") or [])
+                if bk:
+                    kept = [q for q in before if q.get("brand") != bk]
+                else:
+                    kept = []
+                removed = len(before) - len(kept)
+                queue["pending"] = kept
+                if removed:
+                    queue_modified = True
+                results.append({"index": idx, "op": op, "brand": bk or "all", "removed": removed, "ok": True})
+
+            elif op == "publish_stories":
+                if dispatch_fn is None:
+                    raise RuntimeError("Workflow dispatch not available")
+                t_brand = bk or "all"
+                t_force = "true" if bool(item.get("force_cta", False)) else "false"
+                ok, detail = dispatch_fn("publish-stories.yml", {"brand": t_brand, "force_cta": t_force})
+                if not ok:
+                    raise RuntimeError(f"Dispatch failed: {detail}")
+                results.append({"index": idx, "op": op, "brand": t_brand, "detail": detail, "ok": True})
 
             elif op == "publish_story":
                 if not bk or bk not in ALL_IG_ACCOUNTS:
@@ -893,9 +1071,14 @@ def process_ig_ops(
                     raise RuntimeError(f"Unknown Instagram brand '{raw_brand}'")
                 acct = ALL_IG_ACCOUNTS[bk]
                 recipient_id = str(item.get("recipient_id") or "").strip()
+                to_username = str(item.get("to_username") or item.get("recipient_username") or "").strip()
                 text = str(item.get("text") or item.get("message") or "").strip()
+                if not recipient_id and to_username:
+                    recipient_id = _resolve_dm_recipient_by_username(mcp, acct, to_username)
+                    if not recipient_id:
+                        raise RuntimeError(f"No existing DM conversation found for username '@{to_username.lstrip('@')}' (Meta only lets bots DM users with an existing thread).")
                 if not recipient_id or not text:
-                    raise RuntimeError("send_dm requires 'recipient_id' and 'text'")
+                    raise RuntimeError("send_dm requires ('recipient_id' or 'to_username') and 'text'")
                 resp = _exec_batch(
                     mcp,
                     [
@@ -913,7 +1096,7 @@ def process_ig_ops(
                 )[0]
                 if not resp.get("successful"):
                     raise RuntimeError(f"Send DM failed: {str(resp)[:240]}")
-                results.append({"index": idx, "op": op, "brand": bk, "recipient_id": recipient_id, "ok": True})
+                results.append({"index": idx, "op": op, "brand": bk, "recipient_id": recipient_id, "to_username": to_username or None, "ok": True})
 
             else:
                 any_error = True
@@ -938,4 +1121,4 @@ def process_ig_ops(
     }
     bridge.write_json_file("ig_ops_status.json", summary)
     print(f"[ig-ops] Finished {len(results)} op(s) -> status={doc['status']}", flush=True)
-    return summary, force_refresh, control
+    return summary, force_refresh, control, queue_modified
